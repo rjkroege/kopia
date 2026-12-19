@@ -79,6 +79,8 @@ func (s *splitPathStorage) GetBlob(ctx context.Context, id blob.ID, offset, leng
 		return s.Storage.GetBlob(ctx, id, offset, length, output)
 	}
 
+	cdnReads.Add(1)
+
 	return retry.WithExponentialBackoffNoValue(ctx, fmt.Sprintf("CDN GetBlob(%v,%v,%v)", id, offset, length), func() error {
 		return s.getBlobFromCDN(ctx, id, offset, length, output)
 	}, isTransientCDNError)
@@ -107,11 +109,15 @@ func (s *splitPathStorage) getBlobFromCDN(ctx context.Context, id blob.ID, offse
 		req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", offset, offset))
 	}
 
+	cdnRequests.Add(1)
+
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return errors.Wrapf(err, "GET %v", url)
 		}
+
+		cdnTransport.Add(1)
 
 		return transientCDNError{errors.Wrapf(err, "GET %v", url)}
 	}
@@ -127,8 +133,15 @@ func (s *splitPathStorage) getBlobFromCDN(ctx context.Context, id blob.ID, offse
 	case http.StatusOK, http.StatusPartialContent:
 		// proceed
 
-	case http.StatusTooManyRequests, http.StatusInternalServerError, http.StatusBadGateway,
+	case http.StatusTooManyRequests:
+		cdnThrottled.Add(1)
+
+		return transientCDNError{errors.Errorf("CDN response %v for %v", resp.Status, url)}
+
+	case http.StatusInternalServerError, http.StatusBadGateway,
 		http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		cdnServerErrors.Add(1)
+
 		return transientCDNError{errors.Errorf("CDN response %v for %v", resp.Status, url)}
 
 	default:
@@ -140,6 +153,12 @@ func (s *splitPathStorage) getBlobFromCDN(ctx context.Context, id blob.ID, offse
 	}
 
 	if err := iocopy.JustCopy(output, resp.Body); err != nil {
+		// A copy cut short by ctx cancellation is the caller giving up, not
+		// the network failing: don't count it.
+		if ctx.Err() == nil {
+			cdnTransport.Add(1)
+		}
+
 		return transientCDNError{errors.Wrap(err, "unable to copy data")}
 	}
 
