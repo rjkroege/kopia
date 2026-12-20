@@ -34,7 +34,7 @@ linters:
       min-complexity: 40
     gomoddirectives:
       replace-allow-list:
-        # 32-bit build fix pending in upstream go-fuse; see go.mod.
+        # go-fuse 32-bit build fix is unreleased for v2; see go.mod.
         - github.com/hanwen/go-fuse/v2
     gomodguard_v2:
       blocked:
