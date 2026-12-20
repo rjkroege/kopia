@@ -157,4 +157,8 @@ require (
 	storj.io/picobuf v0.0.4 // indirect
 )
 
-replace github.com/hanwen/go-fuse/v2 => github.com/rjkroege/go-fuse/v2 v2.12.1-0.20261029210749-c5cbd01863c9
+// go-fuse's 32-bit build fix (5124b5a9) is on upstream master but in no v2
+// release, and its pseudo-version sorts below v2.12.1, which upstream kopia
+// requires. The replace keeps MVS from selecting the broken v2.12.1. Drop it
+// once a v2 release > v2.12.1 has the fix, or kopia moves to go-fuse v3.
+replace github.com/hanwen/go-fuse/v2 => github.com/hanwen/go-fuse/v2 v2.12.1-0.20261030212942-5124b5a9b5de
